@@ -1464,6 +1464,28 @@ for (const sdkVersion of ['26.13.3-mbaku', '26.14.2-nala', '26.15.0-owl', '26.16
   await prepareSession(runtime);
   assert.equal(control.getState().failed, false, 'fullhd succeeds on AVC-only 1080p SDR master');
 
+  const avcImplicitSdrMaster = [
+    '#EXTM3U',
+    '#EXT-X-STREAM-INF:BANDWIDTH=6542556,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,FRAME-RATE=23.976,CHARACTERISTICS="com.dss.ctr.sdr.hd"',
+    'video-720-avc-implicit.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=8704115,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=23.976,CHARACTERISTICS="com.dss.ctr.sdr.hd"',
+    'video-1080-avc-implicit-low.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=12899676,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=23.976,CHARACTERISTICS="com.dss.ctr.sdr.hd"',
+    'video-1080-avc-implicit-high.m3u8',
+    '',
+  ].join('\n');
+  const runtimeImplicit = createRuntime({mode: 'fullhd', sdkVersion: '26.16.1-piglet', master: avcImplicitSdrMaster});
+  await publishAndCreate(runtimeImplicit);
+  await sendPlayback(runtimeImplicit);
+  const implicitResponse = await runtimeImplicit.run(`fetch(${JSON.stringify(MASTER_URL)})`);
+  const implicitText = await implicitResponse.text();
+  assert.equal(countVariants(implicitText), 1, 'fullhd selects 1080p AVC when VIDEO-RANGE is omitted');
+  assert.equal(implicitText.includes('video-1080-avc-implicit-high.m3u8'), true);
+  assert.equal(implicitText.includes('video-1080-avc-implicit-low.m3u8'), false);
+  assert.equal(implicitText.includes('video-720-avc-implicit.m3u8'), false);
+  await prepareSession(runtimeImplicit);
+  assert.equal(runtimeImplicit.context.__DisneyPlusEdgeEnhancedToolbar.getState().failed, false);
+
   const hdOnlyMaster = [
     '#EXTM3U',
     '#EXT-X-STREAM-INF:BANDWIDTH=6684443,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,VIDEO-RANGE=SDR,FRAME-RATE=23.976',
