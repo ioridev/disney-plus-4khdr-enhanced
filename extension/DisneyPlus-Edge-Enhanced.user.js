@@ -354,7 +354,7 @@ function isMediaTag(line) {
   return false;
 }
 
-function isCandidate(variant, targetWidth, targetHeight, requiredVideoRange, videoCodecPattern = HEVC_CODEC_PATTERN) {
+function isCandidate(variant, targetWidth, targetHeight, requiredVideoRange, videoCodecPattern = HEVC_CODEC_PATTERN, allowUnspecifiedRange = false) {
   const attrs = variant.attrs;
   const resolution = attrs.RESOLUTION;
   const range = attrs["VIDEO-RANGE"];
@@ -370,7 +370,11 @@ function isCandidate(variant, targetWidth, targetHeight, requiredVideoRange, vid
   if (!resolution || resolution.quoted || resolution.value !== `${targetWidth}x${targetHeight}`) {
     return false;
   }
-  if (!range || range.quoted || range.value !== requiredVideoRange) {
+  if (range) {
+    if (range.quoted || range.value !== requiredVideoRange) {
+      return false;
+    }
+  } else if (!allowUnspecifiedRange || attrs["SUPPLEMENTAL-CODECS"]) {
     return false;
   }
   if (!codecs || !codecs.quoted) {
@@ -611,9 +615,13 @@ function selectSingleVariant(input, targetWidth, targetHeight, requiredVideoRang
     }
 
     const hevcCandidates = variants.filter((variant) => isCandidate(variant, targetWidth, targetHeight, requiredVideoRange, HEVC_CODEC_PATTERN));
-    const candidates = hevcCandidates.length > 0 || !allowAvcFallback
-      ? hevcCandidates
-      : variants.filter((variant) => isCandidate(variant, targetWidth, targetHeight, requiredVideoRange, AVC_CODEC_PATTERN));
+    let candidates = hevcCandidates;
+    if (candidates.length === 0 && allowAvcFallback) {
+      candidates = variants.filter((variant) => isCandidate(variant, targetWidth, targetHeight, requiredVideoRange, AVC_CODEC_PATTERN));
+      if (candidates.length === 0) {
+        candidates = variants.filter((variant) => isCandidate(variant, targetWidth, targetHeight, requiredVideoRange, AVC_CODEC_PATTERN, true));
+      }
+    }
     if (candidates.length === 0) {
       return makeResult(input, "no-compatible-candidate", variants.length, 0);
     }
@@ -2741,6 +2749,9 @@ function createSingleVariantNetworkAdapter({
           state.singleVariantStatus = selected.reason;
           if ((!plan.continuousFhd && state.singleVariantMasters !== 0)
             || !["selected-compatible-variant", "already-single-compatible"].includes(selected.reason)) {
+            if (selected.reason === "no-compatible-candidate" || selected.reason === "ambiguous-candidate") {
+              updateManifest(text, "");
+            }
             return { kind: "reject" };
           }
           updateManifest(selected.text, "");

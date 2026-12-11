@@ -705,18 +705,22 @@ const badUri = "bad.m3u8?auth=bad-secret";
   const strictHevc = selectSingleFhdVariant(avcOnlyMaster);
   assert.equal(strictHevc.reason, "no-compatible-candidate", "selectSingleFhdVariant remains strictly HEVC-only");
 
-  // AVC HDR/unspecified range or 720p-only remain strictly rejected.
+  // AVC HDR/supplemental-codecs, HEVC without VIDEO-RANGE, and non-1080p remain strictly rejected.
   const rejectedAvcRanges = [
     "#EXTM3U",
     stream(9000000, "avc1.640028,mp4a.40.2").replace("VIDEO-RANGE=SDR", "VIDEO-RANGE=PQ"),
     "avc-pq.m3u8",
     stream(9100000, "avc1.640028,mp4a.40.2").replace("VIDEO-RANGE=SDR", "VIDEO-RANGE=HLG"),
     "avc-hlg.m3u8",
-    stream(9200000, "avc1.640028,mp4a.40.2").replace(",VIDEO-RANGE=SDR", ""),
-    "avc-no-range.m3u8",
-    streamFor(1280, 720, 6000000, "avc1.64001f,mp4a.40.2"),
+    stream(9200000, "avc1.640028,mp4a.40.2").replace("VIDEO-RANGE=SDR", 'VIDEO-RANGE="SDR"'),
+    "avc-quoted-range.m3u8",
+    `${stream(9300000, "avc1.640028,mp4a.40.2").replace(",VIDEO-RANGE=SDR", "")},SUPPLEMENTAL-CODECS="dvh1.08.06/db4h"`,
+    "avc-supplemental.m3u8",
+    stream(9400000, "hvc1.2.4.L120.90,mp4a.40.2").replace(",VIDEO-RANGE=SDR", ""),
+    "hevc-no-range.m3u8",
+    streamFor(1280, 720, 6000000, "avc1.64001f,mp4a.40.2").replace(",VIDEO-RANGE=SDR", ""),
     "avc-720.m3u8",
-    streamFor(3840, 2160, 15000000, "avc1.640033,mp4a.40.2"),
+    streamFor(3840, 2160, 15000000, "avc1.640033,mp4a.40.2").replace(",VIDEO-RANGE=SDR", ""),
     "avc-4k.m3u8",
   ].join("\n");
   const rejectedResult = selectSingleFhdSdrVariant(rejectedAvcRanges);
@@ -724,6 +728,50 @@ const badUri = "bad.m3u8?auth=bad-secret";
   assert.equal(rejectedResult.reason, "no-compatible-candidate");
   assert.equal(rejectedResult.changed, false);
   assert.equal(rejectedResult.candidateCount, 0);
+
+  const avcImplicitSdrMaster = [
+    "#EXTM3U",
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="eac-3",NAME="English",LANGUAGE="en",AUTOSELECT=YES,CHANNELS="6",URI="audio-ec3.m3u8"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac-128k",NAME="English",LANGUAGE="en",AUTOSELECT=YES,CHANNELS="2",URI="audio-aac.m3u8"',
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="sub-main",NAME="English",LANGUAGE="en",URI="sub.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=6542556,AVERAGE-BANDWIDTH=2979300,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,FRAME-RATE=23.976,HDCP-LEVEL=TYPE-0,CHARACTERISTICS="com.dss.ctr.sdr.hd",AUDIO="aac-128k",SUBTITLES="sub-main"',
+    "hd-720-implicit.m3u8",
+    '#EXT-X-STREAM-INF:BANDWIDTH=8704115,AVERAGE-BANDWIDTH=5500000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=23.976,HDCP-LEVEL=TYPE-0,CHARACTERISTICS="com.dss.ctr.sdr.hd",AUDIO="aac-128k",SUBTITLES="sub-main"',
+    "fhd-avc-implicit-low.m3u8",
+    '#EXT-X-STREAM-INF:BANDWIDTH=12899676,AVERAGE-BANDWIDTH=8000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=23.976,HDCP-LEVEL=TYPE-0,CHARACTERISTICS="com.dss.ctr.sdr.hd",AUDIO="aac-128k",SUBTITLES="sub-main"',
+    "fhd-avc-implicit-high.m3u8",
+    '#EXT-X-STREAM-INF:BANDWIDTH=13028416,AVERAGE-BANDWIDTH=8128000,CODECS="avc1.640028,ec-3",RESOLUTION=1920x1080,FRAME-RATE=23.976,HDCP-LEVEL=TYPE-0,CHARACTERISTICS="com.dss.ctr.sdr.hd",AUDIO="eac-3",SUBTITLES="sub-main"',
+    "fhd-avc-implicit-ec3.m3u8",
+    sessionKey,
+    iframe,
+  ].join("\n");
+  const implicitFallback = selectSingleFhdSdrVariant(avcImplicitSdrMaster);
+  expectShape(implicitFallback);
+  assert.equal(implicitFallback.changed, true);
+  assert.equal(implicitFallback.reason, "selected-compatible-variant");
+  assert.equal(implicitFallback.variantCount, 4);
+  assert.equal(implicitFallback.candidateCount, 2);
+  assert.equal(implicitFallback.width, 1920);
+  assert.equal(implicitFallback.height, 1080);
+  assert.equal(countNormalVariants(implicitFallback.text), 1);
+  assert.ok(implicitFallback.text.includes("fhd-avc-implicit-high.m3u8"));
+  assert.ok(!implicitFallback.text.includes("fhd-avc-implicit-low.m3u8"));
+  assert.ok(!implicitFallback.text.includes("fhd-avc-implicit-ec3.m3u8"));
+  assert.ok(!implicitFallback.text.includes("hd-720-implicit.m3u8"));
+  assert.equal(selectSingleFhdSdrVariant(implicitFallback.text).reason, "already-single-compatible");
+  assert.equal(selectSingleFhdVariant(avcImplicitSdrMaster).reason, "no-compatible-candidate");
+
+  const explicitOverImplicitAvc = [
+    "#EXTM3U",
+    stream(8000000, "avc1.640028,mp4a.40.2"),
+    "avc-explicit-sdr.m3u8",
+    stream(12000000, "avc1.640028,mp4a.40.2").replace(",VIDEO-RANGE=SDR", ""),
+    "avc-implicit-sdr.m3u8",
+  ].join("\n");
+  const explicitPreferred = selectSingleFhdSdrVariant(explicitOverImplicitAvc);
+  assert.equal(explicitPreferred.reason, "selected-compatible-variant");
+  assert.ok(explicitPreferred.text.includes("avc-explicit-sdr.m3u8"));
+  assert.ok(!explicitPreferred.text.includes("avc-implicit-sdr.m3u8"));
 
   // Ambiguous equal max-bandwidth AVC candidates fail closed.
   const tiedAvc = [
@@ -734,6 +782,15 @@ const badUri = "bad.m3u8?auth=bad-secret";
     "avc-b.m3u8",
   ].join("\n");
   assert.equal(selectSingleFhdSdrVariant(tiedAvc).reason, "ambiguous-candidate");
+
+  const tiedImplicitAvc = [
+    "#EXTM3U",
+    stream(12000000, "avc1.640028,mp4a.40.2").replace(",VIDEO-RANGE=SDR", ""),
+    "avc-implicit-a.m3u8",
+    stream(12000000, "avc1.640028,mp4a.40.2").replace(",VIDEO-RANGE=SDR", ""),
+    "avc-implicit-b.m3u8",
+  ].join("\n");
+  assert.equal(selectSingleFhdSdrVariant(tiedImplicitAvc).reason, "ambiguous-candidate");
 }
 
 console.log("test-hls-single-variant: ok");
